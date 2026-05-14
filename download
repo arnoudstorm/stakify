@@ -1,0 +1,99 @@
+import { useState, useEffect } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import { auth } from '../firebase';
+import { useAuthState } from 'react-firebase-hooks/auth';
+import { Shield, CheckCircle, AlertCircle } from 'lucide-react';
+
+export default function JoinTeam() {
+  const [searchParams] = useSearchParams();
+  const token = searchParams.get('token');
+  const navigate = useNavigate();
+  
+  const [user, loading] = useAuthState(auth);
+  const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    if (!token) {
+      setStatus('error');
+      setErrorMessage('No invitation token provided. Please use the link from your email.');
+    }
+  }, [token]);
+
+  const handleJoin = async () => {
+    if (!user) {
+      // Must be logged in to join
+      navigate('/login?redirect=/join?token=' + token);
+      return;
+    }
+    
+    setStatus('loading');
+    try {
+      const authToken = await user.getIdToken();
+      const res = await fetch('/api/team/accept', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${authToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ token })
+      });
+      
+      const data = await res.json();
+      if (data.error) {
+        setStatus('error');
+        setErrorMessage(data.error);
+      } else {
+        setStatus('success');
+        setTimeout(() => navigate('/admin'), 2000);
+      }
+    } catch(e: any) {
+      setStatus('error');
+      setErrorMessage(e.message);
+    }
+  };
+
+  if (loading) return null;
+
+  return (
+    <div className="pt-32 pb-24 px-6 md:px-12 max-w-lg mx-auto text-center">
+      <Shield className="w-16 h-16 text-primary mx-auto mb-6" />
+      <h1 className="text-3xl font-extrabold text-white mb-4">Join Team</h1>
+      
+      {status === 'success' && (
+        <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 p-6 rounded-xl flex items-center justify-center gap-3">
+          <CheckCircle className="w-6 h-6" />
+          <span className="font-medium">Invitation accepted! Redirecting to dashboard...</span>
+        </div>
+      )}
+
+      {status === 'error' && (
+        <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-6 rounded-xl flex items-center justify-center gap-3 mb-6">
+          <AlertCircle className="w-6 h-6 shrink-0" />
+          <span className="font-medium text-left">{errorMessage}</span>
+        </div>
+      )}
+
+      {status !== 'success' && status !== 'error' && token && (
+        <div className="bg-surface border border-border-main p-6 rounded-xl">
+          <p className="text-text-muted mb-6 text-sm">
+            You have been invited to join the team. You must accept this invitation while logged in.
+          </p>
+          {!user ? (
+            <button onClick={handleJoin} className="btn btn-primary w-full">Sign In to Accept</button>
+          ) : (
+             <div className="space-y-4">
+               <div className="text-sm bg-surface-active p-3 rounded-lg border border-border-light text-left">
+                  <span className="text-text-faint text-xs uppercase block mb-1">Signed in as</span>
+                  <span className="text-white font-medium">{user.email}</span>
+               </div>
+               <button onClick={handleJoin} disabled={status === 'loading'} className="btn btn-primary w-full">
+                  {status === 'loading' ? 'Joining...' : 'Accept Invitation'}
+               </button>
+             </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

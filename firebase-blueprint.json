@@ -1,0 +1,376 @@
+import React, { useState, useEffect } from 'react';
+import { useAuthState } from 'react-firebase-hooks/auth';
+import { auth } from '../../firebase';
+import { Navigate } from 'react-router-dom';
+import { ShieldAlert, Users, Plus, X, Shield, Activity, Mail, Search, Clock, Trash2 } from 'lucide-react';
+import { DEFAULT_ROLES } from '../../lib/teamRbAC';
+
+export default function TeamManagement() {
+  const [user, loading] = useAuthState(auth);
+  const [activeTab, setActiveTab] = useState<'members' | 'invites' | 'activity' | 'actions'>('members');
+  const [members, setMembers] = useState<any[]>([]);
+  const [invites, setInvites] = useState<any[]>([]);
+  const [logs, setLogs] = useState<any[]>([]);
+  
+  const [isInviting, setIsInviting] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState(DEFAULT_ROLES.MODERATOR);
+
+  const fetchMembers = async () => {
+    try {
+      const token = await user?.getIdToken();
+      const res = await fetch('/api/team/members', { headers: { Authorization: `Bearer ${token}` } });
+      const data = await res.json();
+      if (data.members) setMembers(data.members);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const fetchInvites = async () => {
+    try {
+      const token = await user?.getIdToken();
+      const res = await fetch('/api/team/invites', { headers: { Authorization: `Bearer ${token}` } });
+      const data = await res.json();
+      if (data.invites) setInvites(data.invites);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const fetchLogs = async () => {
+    try {
+      const token = await user?.getIdToken();
+      const res = await fetch('/api/team/activity', { headers: { Authorization: `Bearer ${token}` } });
+      const data = await res.json();
+      if (data.logs) setLogs(data.logs);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      if (activeTab === 'members') fetchMembers();
+      if (activeTab === 'invites') fetchInvites();
+      if (activeTab === 'activity') fetchLogs();
+    }
+  }, [user, activeTab]);
+
+  const handleInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const token = await user?.getIdToken();
+      const res = await fetch('/api/team/invite', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: inviteEmail, role: inviteRole })
+      });
+      const data = await res.json();
+      if (data.success) {
+        alert(`Invited ${inviteEmail}. In a real setup, an email would be sent with token: ${data.token}`);
+        setIsInviting(false);
+        setInviteEmail('');
+        fetchMembers();
+        if (activeTab === 'invites') fetchInvites();
+      } else {
+        alert(data.error);
+      }
+    } catch (e: any) {
+      alert(e.message);
+    }
+  };
+
+  const handleRevoke = async (id: string) => {
+    if (!confirm('Revoke invitation?')) return;
+    try {
+      const token = await user?.getIdToken();
+      await fetch(`/api/team/invite/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      fetchInvites();
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleRemoveMember = async (id: string) => {
+    if (!confirm('Remove member from team?')) return;
+    try {
+      const token = await user?.getIdToken();
+      const res = await fetch(`/api/team/member/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (data.error) alert(data.error);
+      else fetchMembers();
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleUpdateRole = async (id: string, newRole: string) => {
+    if (!confirm(`Change role to ${newRole}?`)) return;
+    try {
+      const token = await user?.getIdToken();
+      const res = await fetch(`/api/team/member/${id}/role`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: newRole })
+      });
+      const data = await res.json();
+      if (data.error) alert(data.error);
+      else fetchMembers();
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  if (loading) return null;
+  if (!user) return <Navigate to="/login" />;
+
+  return (
+    <div className="pt-24 pb-16 px-6 md:px-12 max-w-7xl mx-auto">
+      <div className="mb-8 flex justify-between items-center">
+        <div>
+          <h1 className="text-3xl font-extrabold text-white flex items-center gap-3">
+            <Shield className="text-primary w-8 h-8" />
+            Team Management
+          </h1>
+          <p className="text-text-muted mt-2">Manage staff, roles, permissions, and view audit logs.</p>
+        </div>
+        <button onClick={() => setIsInviting(true)} className="btn btn-primary flex items-center gap-2">
+          <Plus className="w-5 h-5"/> Invite Member
+        </button>
+      </div>
+
+      <div className="flex space-x-2 border-b border-border-main mb-8 overflow-x-auto">
+        <button onClick={() => setActiveTab('members')} className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'members' ? 'border-primary text-white' : 'border-transparent text-text-muted hover:text-white'}`}>
+          Active Members
+        </button>
+        <button onClick={() => setActiveTab('invites')} className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'invites' ? 'border-primary text-white' : 'border-transparent text-text-muted hover:text-white'}`}>
+          Pending Invites
+        </button>
+        <button onClick={() => setActiveTab('activity')} className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'activity' ? 'border-primary text-white' : 'border-transparent text-text-muted hover:text-white'}`}>
+          Audit Logs
+        </button>
+        <button onClick={() => setActiveTab('actions')} className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'actions' ? 'border-orange-500 text-orange-400' : 'border-transparent text-text-muted hover:text-orange-400'}`}>
+          <div className="flex items-center gap-2"><ShieldAlert className="w-4 h-4"/> Owner Setup</div>
+        </button>
+      </div>
+
+      {isInviting && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-surface border border-border-main p-6 rounded-xl w-full max-w-md">
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-xl font-bold text-white">Invite Team Member</h3>
+              <button onClick={() => setIsInviting(false)} className="text-text-muted hover:text-white"><X className="w-5 h-5"/></button>
+            </div>
+            <form onSubmit={handleInvite} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-text-muted mb-2">Email Address</label>
+                <input required type="email" value={inviteEmail} onChange={e => setInviteEmail(e.target.value)} className="w-full bg-surface-active border border-border-main rounded-lg px-4 py-2 text-white outline-none focus:border-primary" />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-text-muted mb-2">Assign Role</label>
+                <select value={inviteRole} onChange={e => setInviteRole(e.target.value)} className="w-full bg-surface-active border border-border-main rounded-lg px-4 py-2 text-white outline-none focus:border-primary">
+                  {Object.values(DEFAULT_ROLES).map(r => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </div>
+              <button type="submit" className="w-full btn btn-primary mt-2">Send Invitation</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'members' && (
+        <div className="bg-surface border border-border-main rounded-xl overflow-hidden">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-surface-active border-b border-border-main text-text-muted">
+              <tr>
+                <th className="px-6 py-4 font-medium">Member</th>
+                <th className="px-6 py-4 font-medium">Role</th>
+                <th className="px-6 py-4 font-medium">Joined</th>
+                <th className="px-6 py-4 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-main">
+              {members.map(m => (
+                <tr key={m.id} className="hover:bg-surface-active/50 transition-colors">
+                  <td className="px-6 py-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center text-primary font-bold">
+                        {m.email?.[0].toUpperCase()}
+                      </div>
+                      <span className="text-white">{m.email}</span>
+                      {m.id === user.uid && <span className="text-xs bg-emerald-500/10 text-emerald-400 px-2 rounded-full">You</span>}
+                    </div>
+                  </td>
+                  <td className="px-6 py-4">
+                    <select 
+                      value={m.role} 
+                      onChange={(e) => handleUpdateRole(m.id, e.target.value)}
+                      disabled={m.id === user.uid}
+                      className="bg-surface border border-border-main rounded px-2 py-1 text-sm text-white outline-none focus:border-primary disabled:opacity-50"
+                    >
+                      {Object.values(DEFAULT_ROLES).map(r => (
+                        <option key={r} value={r}>{r}</option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="px-6 py-4 text-text-muted">
+                    {m.joinedAt?._seconds ? new Date(m.joinedAt._seconds * 1000).toLocaleDateString() : 'Just now'}
+                  </td>
+                  <td className="px-6 py-4 text-right">
+                    <button 
+                      onClick={() => handleRemoveMember(m.id)}
+                      disabled={m.id === user.uid}
+                      className="text-red-400 hover:text-red-300 disabled:opacity-30 transition-colors p-2"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {members.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-6 py-8 text-center text-text-muted">
+                    No active members found. Try inviting someone!
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {activeTab === 'invites' && (
+        <div className="bg-surface border border-border-main rounded-xl overflow-hidden">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-surface-active border-b border-border-main text-text-muted">
+              <tr>
+                <th className="px-6 py-4 font-medium">Email</th>
+                <th className="px-6 py-4 font-medium">Assigned Role</th>
+                <th className="px-6 py-4 font-medium">Expires</th>
+                <th className="px-6 py-4 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-main">
+              {invites.map(inv => (
+                <tr key={inv.id} className="hover:bg-surface-active/50 transition-colors">
+                  <td className="px-6 py-4 flex items-center gap-2 text-white">
+                    <Mail className="w-4 h-4 text-text-muted" /> {inv.email}
+                  </td>
+                  <td className="px-6 py-4 text-white">
+                    <span className="bg-surface-active px-2 py-1 rounded text-xs border border-border-light">{inv.role}</span>
+                  </td>
+                  <td className="px-6 py-4 text-text-muted">
+                    {inv.expiresAt?._seconds ? new Date(inv.expiresAt._seconds * 1000).toLocaleDateString() : 'Unknown'}
+                  </td>
+                  <td className="px-6 py-4 text-right">
+                    <button onClick={() => handleRevoke(inv.id)} className="text-sm text-red-400 hover:text-red-300 transition-colors">Revoke</button>
+                  </td>
+                </tr>
+              ))}
+              {invites.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-6 py-8 text-center text-text-muted">
+                    No pending invitations.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {activeTab === 'activity' && (
+        <div className="bg-surface border border-border-main rounded-xl p-2 h-[500px] overflow-y-auto">
+          <div className="space-y-1">
+            {logs.map(log => (
+              <div key={log.id} className="flex gap-4 p-4 hover:bg-surface-active/50 rounded-lg transition-colors">
+                <div className="mt-1">
+                  <Activity className="w-5 h-5 text-text-muted" />
+                </div>
+                <div className="flex-1">
+                  <div className="text-white text-sm font-medium">{log.action.replace(/_/g, ' ').toUpperCase()}</div>
+                  <div className="text-text-muted text-sm mt-1">{log.details}</div>
+                  <div className="flex items-center gap-4 mt-2 text-xs text-text-faint font-mono">
+                    <span className="text-primary">{log.email}</span>
+                    <span className="flex items-center gap-1"><Clock className="w-3 h-3"/> {log.timestamp?._seconds ? new Date(log.timestamp._seconds * 1000).toLocaleString() : 'Just now'}</span>
+                    <span>IP: {log.ip || 'Unknown'}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {logs.length === 0 && (
+              <div className="p-8 text-center text-text-muted">No activity logs found. Actions are logged here automatically.</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'actions' && (
+        <div className="bg-orange-500/10 border border-orange-500/20 text-orange-400 p-6 md:p-8 rounded-xl max-w-4xl mx-auto">
+          <div className="flex items-start gap-4 mb-6 border-b border-orange-500/20 pb-6">
+            <ShieldAlert className="w-8 h-8 shrink-0 mt-1 text-orange-500" />
+            <div>
+              <h3 className="font-extrabold text-2xl mb-2 text-orange-500">OWNER ACTIONS REQUIRED</h3>
+              <p className="text-orange-300">To finalize the robust Team Management System, you MUST complete these backend setup steps in Production.</p>
+            </div>
+          </div>
+          
+          <div className="space-y-8 pl-12 text-sm text-orange-200">
+            <div>
+              <h4 className="text-lg font-bold text-white mb-2">1. Email Provider configuration (Required for Invitations)</h4>
+              <p className="mb-2">Currently, invites generate a token. You need an automated email sending service like <strong>Resend</strong>, <strong>Postmark</strong>, or <strong>SendGrid</strong>.</p>
+              <ul className="list-disc pl-5 space-y-1 text-orange-300/80">
+                <li>Create an account on an email provider.</li>
+                <li>Add your API Key as <code className="bg-orange-500/20 px-1 rounded">SENDGRID_API_KEY</code> or <code className="bg-orange-500/20 px-1 rounded">RESEND_API_KEY</code> in project Environment Variables.</li>
+                <li>Update <code className="bg-orange-500/20 px-1 rounded">/api/team/invite</code> route to automatically email the user securely with the generated sign-up token link (e.g. <code className="bg-orange-500/20 px-1 rounded">https://your-app.com/join?token=123</code>).</li>
+              </ul>
+            </div>
+
+            <div>
+              <h4 className="text-lg font-bold text-white mb-2">2. Firebase Auth Provider Settings</h4>
+              <p className="mb-2">Ensure your Firebase Auth includes protections against brute-forcing and abuse.</p>
+              <ul className="list-disc pl-5 space-y-1 text-orange-300/80">
+                <li>Inside Firebase Console, enable Email/Password provider if your team doesn't use Google bounds.</li>
+                <li>Verify your authorized domains in Firebase.</li>
+              </ul>
+            </div>
+
+            <div>
+              <h4 className="text-lg font-bold text-white mb-2">3. Owner Account Recovery</h4>
+              <p className="mb-2">If you accidentally lock yourself out or get removed (which the UI tries to prevent), you can manually recover access by:</p>
+              <ul className="list-disc pl-5 space-y-1 text-orange-300/80">
+                <li>Going to your <strong>Firebase Console</strong> &gt; Firestore Database</li>
+                <li>Updating the <code className="bg-orange-500/20 px-1 rounded">team_members</code> collection document matching your user UID to have <code className="bg-orange-500/20 px-1 rounded">role: "Owner"</code></li>
+              </ul>
+            </div>
+
+            <div>
+              <h4 className="text-lg font-bold text-white mb-2">4. Best Practices for Role Safety & Staff Permissions</h4>
+              <ul className="list-disc pl-5 space-y-1 text-orange-300/80">
+                <li>Keep the count of "Owner" and "Co-Owner" members minimal (1-2 people).</li>
+                <li>Create granular Custom Roles if your members require mixed permissions between defaults.</li>
+                <li>Check Audit logs frequently. If you see Suspicious IPs in "Team Login" or "Delete" events, revoke access instantly.</li>
+              </ul>
+            </div>
+
+            <div>
+              <h4 className="text-lg font-bold text-white mb-2">5. Implement Security Rules (Optional but Recommended)</h4>
+              <p>While we use Firebase Admin backend checks on the server, if you access Firestore directly via React client, you should replicate the RBAC logic in <code className="bg-orange-500/20 px-1 rounded font-mono">firestore.rules</code> by fetching the user's role from <code className="bg-orange-500/20 px-1 rounded font-mono">team_members</code> to block client-side bypasses.</p>
+            </div>
+            
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}

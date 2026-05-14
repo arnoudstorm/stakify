@@ -1,0 +1,349 @@
+import React, { useState, useEffect } from 'react';
+import { useAuthState } from 'react-firebase-hooks/auth';
+import { auth } from '../../firebase';
+import { Navigate, Link } from 'react-router-dom';
+import { User, Image as ImageIcon, Sparkles, LayoutPanelLeft, Activity, Users, Settings as SettingsIcon, Link as LinkIcon, BadgeCheck, ShieldAlert, MonitorUp } from 'lucide-react';
+
+export default function ProfileSettings() {
+  const [user, loading] = useAuthState(auth);
+  const [profile, setProfile] = useState<any>(null);
+  const [activeTab, setActiveTab] = useState<'general' | 'customization' | 'privacy' | 'owner_actions'>('general');
+  const [isSaving, setIsSaving] = useState(false);
+  const [message, setMessage] = useState<{type: 'success' | 'error', text: string} | null>(null);
+
+  useEffect(() => {
+    if (user) fetchProfile();
+  }, [user]);
+
+  const fetchProfile = async () => {
+    try {
+      const token = await user?.getIdToken();
+      if (!token) {
+        setProfile({ username: 'error', displayName: 'Error', bio: 'Could not fetch token', avatarUrl: '' });
+        return;
+      }
+      const res = await fetch('/api/profile/me', { headers: { Authorization: `Bearer ${token}` } });
+      const data = await res.json();
+      if (data.profile) {
+        setProfile(data.profile);
+      } else {
+        setProfile({ username: 'new_user', displayName: 'New User', bio: 'Please configure your profile', avatarUrl: '' });
+      }
+    } catch (e) {
+      console.error(e);
+      setProfile({ username: 'network_error', displayName: 'Network Error', bio: 'Could not link to server', avatarUrl: '' });
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSaving(true);
+    setMessage(null);
+    try {
+      const token = await user?.getIdToken();
+      const res = await fetch('/api/profile/me', {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(profile)
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      setMessage({ type: 'success', text: 'Profile updated successfully!' });
+    } catch (e: any) {
+      setMessage({ type: 'error', text: e.message });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleMediaUpload = (type: 'avatar' | 'banner') => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = (e: any) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+
+      // Optional: Show loading state
+      setMessage({ type: 'success', text: `Processing ${type}...` });
+
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const img = new Image();
+        img.onload = async () => {
+           const canvas = document.createElement('canvas');
+           let width = img.width;
+           let height = img.height;
+           const maxSize = type === 'avatar' ? 256 : 1024;
+           
+           if (width > height) {
+             if (width > maxSize) {
+               height *= maxSize / width;
+               width = maxSize;
+             }
+           } else {
+             if (height > maxSize) {
+               width *= maxSize / height;
+               height = maxSize;
+             }
+           }
+           
+           canvas.width = width;
+           canvas.height = height;
+           const ctx = canvas.getContext('2d');
+           if (ctx) {
+             ctx.drawImage(img, 0, 0, width, height);
+           }
+           
+           const base64Str = canvas.toDataURL('image/jpeg', 0.8);
+           
+           try {
+             const token = await user?.getIdToken();
+             const res = await fetch('/api/profile/me/media', {
+               method: 'POST',
+               headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+               body: JSON.stringify({ type, fallbackUrl: base64Str })
+             });
+             const data = await res.json();
+             if (data.success) {
+                setProfile((p: any) => ({ ...p, [type === 'avatar' ? 'avatarUrl' : 'bannerUrl']: base64Str }));
+                setMessage({ type: 'success', text: `${type.charAt(0).toUpperCase() + type.slice(1)} updated successfully!` });
+             } else {
+                setMessage({ type: 'error', text: data.error || `Failed to update ${type}`});
+             }
+           } catch (err: any) {
+             setMessage({ type: 'error', text: err.message || 'Error uploading' });
+           }
+        };
+        img.src = event.target?.result as string;
+      };
+      reader.readAsDataURL(file);
+    };
+    input.click();
+  };
+
+  if (loading) return null;
+  if (!user) return <Navigate to="/login" />;
+  if (!profile) return <div className="pt-32 text-center text-text-muted">Loading profile...</div>;
+
+  return (
+    <div className="pt-24 pb-16 px-6 md:px-12 max-w-6xl mx-auto flex flex-col md:flex-row gap-8">
+      
+      {/* Sidebar */}
+      <div className="w-full md:w-64 shrink-0">
+        <div className="flex items-center gap-4 mb-8">
+           <div className="w-12 h-12 rounded-full overflow-hidden bg-surface-active border border-border-main shrink-0">
+              {profile.avatarUrl ? (
+                <img src={profile.avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
+              ) : (
+                <User className="w-6 h-6 m-auto text-text-muted mt-3" />
+              )}
+           </div>
+           <div>
+             <h2 className="text-white font-bold">{profile.displayName}</h2>
+             <p className="text-primary text-sm flex items-center gap-1">@{profile.username} <BadgeCheck className="w-3 h-3" /></p>
+           </div>
+        </div>
+
+        <nav className="space-y-2">
+          <button onClick={() => setActiveTab('general')} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === 'general' ? 'bg-primary/10 text-primary' : 'text-text-muted hover:bg-surface-active hover:text-white'}`}>
+             <User className="w-4 h-4" /> General Profile
+          </button>
+          <button onClick={() => setActiveTab('customization')} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === 'customization' ? 'bg-primary/10 text-primary' : 'text-text-muted hover:bg-surface-active hover:text-white'}`}>
+             <Sparkles className="w-4 h-4" /> Customization
+          </button>
+          <button onClick={() => setActiveTab('privacy')} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === 'privacy' ? 'bg-primary/10 text-primary' : 'text-text-muted hover:bg-surface-active hover:text-white'}`}>
+             <ShieldAlert className="w-4 h-4" /> Privacy & Social
+          </button>
+          
+          <div className="my-4 border-t border-border-main"></div>
+
+          <Link to={`/u/${profile.username}`} className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-emerald-400 hover:bg-emerald-500/10 transition-colors">
+            <LayoutPanelLeft className="w-4 h-4" /> View Public Profile
+          </Link>
+          <button onClick={() => setActiveTab('owner_actions')} className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium text-orange-400 hover:bg-orange-500/10 transition-colors">
+             <SettingsIcon className="w-4 h-4" /> Owner Actions
+          </button>
+        </nav>
+      </div>
+
+      {/* Main Content */}
+      <div className="flex-1 bg-surface border border-border-main rounded-xl p-6 md:p-8">
+        {message && (
+          <div className={`p-4 rounded-lg mb-6 text-sm ${message.type === 'error' ? 'bg-red-500/10 text-red-500 border border-red-500/20' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'}`}>
+             {message.text}
+          </div>
+        )}
+
+        {activeTab === 'general' && (
+          <form onSubmit={handleSave} className="space-y-6">
+            <h3 className="text-xl font-bold text-white mb-6 border-b border-border-main pb-4">General Identity</h3>
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                <label className="block text-sm font-medium text-text-muted mb-2">Username</label>
+                <input required pattern="^[a-zA-Z0-9_]{3,20}$" type="text" value={profile.username} onChange={e => setProfile({...profile, username: e.target.value})} className="w-full bg-surface-active border border-border-main rounded-lg px-4 py-3 text-white outline-none focus:border-primary" />
+                <p className="text-xs text-text-faint mt-1">Unique identifier (e.g. stackify.com/u/username)</p>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-text-muted mb-2">Display Name</label>
+                <input required type="text" value={profile.displayName} onChange={e => setProfile({...profile, displayName: e.target.value})} className="w-full bg-surface-active border border-border-main rounded-lg px-4 py-3 text-white outline-none focus:border-primary" />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-text-muted mb-2">Bio / About Me</label>
+              <textarea value={profile.bio} onChange={e => setProfile({...profile, bio: e.target.value})} className="w-full bg-surface-active border border-border-main rounded-lg px-4 py-3 text-white outline-none focus:border-primary h-32 resize-none" placeholder="Full-stack developer, open source enthusiast..." />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                 <label className="block text-sm font-medium text-text-muted mb-2">Location/Country</label>
+                 <input type="text" value={profile.country} onChange={e => setProfile({...profile, country: e.target.value})} className="w-full bg-surface-active border border-border-main rounded-lg px-4 py-3 text-white outline-none focus:border-primary" placeholder="e.g. Remote, Earth" />
+              </div>
+              <div>
+                 <label className="block text-sm font-medium text-text-muted mb-2">Social / Website URL</label>
+                 <div className="relative">
+                   <LinkIcon className="absolute left-3 top-3.5 w-4 h-4 text-text-muted" />
+                   <input type="url" value={profile.website} onChange={e => setProfile({...profile, website: e.target.value})} className="w-full bg-surface-active border border-border-main rounded-lg pl-10 pr-4 py-3 text-white outline-none focus:border-primary" placeholder="https://..." />
+                 </div>
+              </div>
+            </div>
+
+            <div className="border-t border-border-main pt-6 flex justify-end">
+               <button type="submit" disabled={isSaving} className="btn btn-primary">{isSaving ? 'Saving...' : 'Save Changes'}</button>
+            </div>
+          </form>
+        )}
+
+        {activeTab === 'customization' && (
+          <div className="space-y-8">
+            <h3 className="text-xl font-bold text-white mb-6 border-b border-border-main pb-4">Profile Customization</h3>
+            
+            <div className="space-y-4">
+              <h4 className="text-white font-medium">Banner Image</h4>
+              <div 
+                className="w-full h-40 bg-surface-active border-2 border-dashed border-border-main rounded-xl flex items-center justify-center relative overflow-hidden group"
+                style={{ backgroundImage: profile.bannerUrl ? `url(${profile.bannerUrl})` : undefined, backgroundSize: 'cover', backgroundPosition: 'center' }}
+              >
+                <div className="absolute inset-0 bg-black/40 group-hover:bg-black/60 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+                  <button onClick={() => handleMediaUpload('banner')} className="btn btn-secondary flex gap-2"><MonitorUp className="w-4 h-4"/> Update Banner</button>
+                </div>
+                {!profile.bannerUrl && <p className="text-text-muted">No banner set</p>}
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <h4 className="text-white font-medium">Avatar / Profile Picture</h4>
+              <div className="flex items-center gap-6">
+                <div className="w-24 h-24 rounded-full bg-surface-active border-2 border-border-main overflow-hidden">
+                  {profile.avatarUrl ? (
+                    <img src={profile.avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
+                  ) : (
+                    <User className="w-8 h-8 m-auto text-text-muted mt-8" />
+                  )}
+                </div>
+                <button onClick={() => handleMediaUpload('avatar')} className="btn btn-secondary flex items-center gap-2"><ImageIcon className="w-4 h-4" /> Upload Avatar</button>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+               <h4 className="text-white font-medium">Accent Color (Premium feature preview)</h4>
+               <div className="flex gap-4">
+                 {['#3b82f6', '#10b981', '#8b5cf6', '#f43f5e', '#f59e0b', '#000000'].map(color => (
+                   <button 
+                     key={color} 
+                     onClick={() => setProfile({...profile, accentColor: color})} 
+                     className={`w-10 h-10 rounded-full border-2 ${profile.accentColor === color ? 'border-white scale-110' : 'border-transparent'}`} 
+                     style={{ backgroundColor: color }}
+                   ></button>
+                 ))}
+               </div>
+            </div>
+            
+            <div className="border-t border-border-main pt-6 flex justify-end">
+               <button onClick={handleSave} disabled={isSaving} className="btn btn-primary">{isSaving ? 'Saving...' : 'Save Theme'}</button>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'privacy' && (
+          <form onSubmit={handleSave} className="space-y-6">
+            <h3 className="text-xl font-bold text-white mb-6 border-b border-border-main pb-4">Privacy & Visibility</h3>
+            
+            <div className="space-y-4">
+               <label className="flex items-center justify-between p-4 bg-surface-active border border-border-main rounded-lg cursor-pointer hover:border-primary transition-colors">
+                 <div>
+                   <h4 className="text-white font-medium">Public Profile</h4>
+                   <p className="text-sm text-text-muted">Allow anyone to view your profile at /u/{profile.username}</p>
+                 </div>
+                 <input type="checkbox" checked={profile.isPublic} onChange={e => setProfile({...profile, isPublic: e.target.checked})} className="w-5 h-5 accent-primary" />
+               </label>
+               
+               <label className="flex items-center justify-between p-4 bg-surface-active border border-border-main rounded-lg cursor-pointer hover:border-primary transition-colors">
+                 <div>
+                   <h4 className="text-white font-medium">Show Activity Feed</h4>
+                   <p className="text-sm text-text-muted">Display your recent platform activity and achievements to others.</p>
+                 </div>
+                 <input type="checkbox" checked={profile.showActivity} onChange={e => setProfile({...profile, showActivity: e.target.checked})} className="w-5 h-5 accent-primary" />
+               </label>
+            </div>
+            
+            <div className="border-t border-border-main pt-6 flex justify-end">
+               <button type="submit" disabled={isSaving} className="btn btn-primary">{isSaving ? 'Saving...' : 'Save Preferences'}</button>
+            </div>
+          </form>
+        )}
+
+        {activeTab === 'owner_actions' && (
+          <div className="bg-orange-500/10 border border-orange-500/20 text-orange-400 p-8 rounded-xl">
+             <div className="flex items-start gap-4 mb-6 border-b border-orange-500/20 pb-6">
+                <ShieldAlert className="w-8 h-8 shrink-0 mt-1 text-orange-500" />
+                <div>
+                   <h3 className="font-extrabold text-2xl mb-2 text-orange-500">OWNER ACTIONS REQUIRED: PROFILE SYSTEM</h3>
+                   <p className="text-orange-300">To make the user identity system strictly production-ready and fully scalable, you MUST configure these infrastructure components.</p>
+                </div>
+             </div>
+             
+             <div className="space-y-8 pl-12 text-sm text-orange-200">
+               <div>
+                  <h4 className="text-lg font-bold text-white mb-2">1. Image Storage & CDN (Crucial)</h4>
+                  <p className="text-orange-300/80 mb-2">Currently, avatars and banners are simulated using string URLs. You MUST implement real file uploads:</p>
+                  <ul className="list-disc pl-5 space-y-1">
+                    <li>Set up <strong>Firebase Cloud Storage</strong> or <strong>AWS S3</strong>.</li>
+                    <li>Update the <code className="bg-orange-500/20 px-1 rounded text-xs">/api/profile/me/media</code> route to use <code className="bg-orange-500/20 px-1 rounded text-xs">multer</code> or direct client-side signed uploads.</li>
+                    <li><strong>Limits:</strong> Restrict max avatar size to 2MB and banner size to 5MB. Enforce <code className="bg-orange-500/20 px-1 rounded text-xs">jpeg/png/webp</code> MIME types.</li>
+                    <li><strong>Optimization:</strong> Recommend using an Image CDN (like Cloudflare Images or Imgix) to automatically compress and resize images requested by the client.</li>
+                  </ul>
+               </div>
+
+               <div>
+                  <h4 className="text-lg font-bold text-white mb-2">2. Reputation & Abuse Prevention</h4>
+                  <ul className="list-disc pl-5 space-y-1">
+                    <li>Profiles can become targets for SEO spam (links in bios). Implement an automated scanning system (like Google Cloud Vision or Perspective API) to flag bad words.</li>
+                    <li>Only give out the <strong>"Verified" badge</strong> if a user adds a payment method or completes an ID check, effectively raising their Trust Score to prevent alt-account botting.</li>
+                    <li>Add rate-limiting to the Profile PUT route (e.g., max 5 name changes per day).</li>
+                  </ul>
+               </div>
+
+               <div>
+                  <h4 className="text-lg font-bold text-white mb-2">3. Badges, XP & Gamification Architecture</h4>
+                  <p className="text-orange-300/80 mb-2">The architecture provides the schema for <code className="bg-orange-500/20 px-1 rounded text-xs">xp</code> and <code className="bg-orange-500/20 px-1 rounded text-xs">level</code>. You need background workers to balance it:</p>
+                  <ul className="list-disc pl-5 space-y-1">
+                    <li><strong>XP Triggers:</strong> Award 10 XP for every day a project stays up, or 50 XP for referring a user. Award badges server-side utilizing Firestore Triggers.</li>
+                    <li><strong>Balancing:</strong> Use an exponential curve curve for levels (e.g., <code className="bg-orange-500/20 px-1 font-mono text-xs">level = floor(sqrt(xp) * 0.1)</code>).</li>
+                  </ul>
+               </div>
+
+               <div>
+                  <h4 className="text-lg font-bold text-white mb-2">4. Privacy & GDPR Compliance</h4>
+                  <p className="text-orange-300/80">If you operate in the EU, you must add an automated "Download My Data" button and a "Delete My Account & Identity" that cascades across all Firestore collections.</p>
+               </div>
+             </div>
+          </div>
+        )}
+      </div>
+
+    </div>
+  );
+}
